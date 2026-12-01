@@ -1,0 +1,11 @@
+# Exclude report and root reference PDF
+report/
+ParallelComputing.pdf
+
+# Build artifacts
+src/bin/
+*.exe
+*.obj
+*.dll
+*.pdb
+__pycache__/
