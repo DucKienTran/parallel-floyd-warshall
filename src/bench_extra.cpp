@@ -1,5 +1,6 @@
 #include "common.hpp"
 #include "fw_serial.hpp"
+#include "fw_openmp.hpp"
 #include "fw_tbb.hpp"
 #include "fw_tbb_dag.hpp"
 #include <atomic>
@@ -1037,6 +1038,87 @@ int main(int argc, char** argv) {
             else csv << fixed << setprecision(5) << t_cpu;
             csv << "," << fixed << setprecision(5) << t_reg << "," << t_blk << "," << t_2ph << "\n";
             csv.flush();
+        }
+        return 0;
+    }
+
+    if (mode == "--check-omp-4096") {
+        const int num_threads = 8;
+        const int n = 4096;
+        // Warm-up
+        {
+            vector<WeightType> warm(256 * 256);
+            init_graph(warm, 256);
+            floyd_blocked_omp(warm, 256, b, num_threads);
+            floyd_dag_coarsened_omp(warm, 256, b, 4, num_threads);
+        }
+        vector<WeightType> base(static_cast<size_t>(n) * n);
+        init_graph(base, n);
+        double t_3p = measure_avg_time(base, 1, [&](vector<WeightType>& d) { floyd_blocked_omp(d, n, b, num_threads); });
+        double t_2p = measure_avg_time(base, 1, [&](vector<WeightType>& d) { floyd_dag_coarsened_omp(d, n, b, 4, num_threads); });
+        cout << "N=4096 | OMP 3-Phase=" << fixed << setprecision(5) << t_3p
+             << "s | OMP 2-Phase(G=4)=" << t_2p << "s" << endl;
+        return 0;
+    }
+
+    if (mode == "--check-omp-small") {
+        const int num_threads = 8;
+        // Warm-up
+        {
+            vector<WeightType> warm(256 * 256);
+            init_graph(warm, 256);
+            floyd_blocked_omp(warm, 256, b, num_threads);
+            floyd_dag_coarsened_omp(warm, 256, b, 4, num_threads);
+        }
+        cout << "=== OMP 3-PHASE vs 2-PHASE (threads=8, b=16) ===" << endl;
+        for (int n : {256, 512, 1024, 2048}) {
+            int reps = (n <= 512) ? 10 : (n == 1024 ? 5 : 3);
+            vector<WeightType> base(static_cast<size_t>(n) * n);
+            init_graph(base, n);
+            double t_3p   = measure_avg_time(base, reps, [&](vector<WeightType>& d) { floyd_blocked_omp(d, n, b, num_threads); });
+            double t_2p_4 = measure_avg_time(base, reps, [&](vector<WeightType>& d) { floyd_dag_coarsened_omp(d, n, b, 4, num_threads); });
+            double t_2p_16 = measure_avg_time(base, reps, [&](vector<WeightType>& d) { floyd_dag_coarsened_omp(d, n, b, 16, num_threads); });
+            cout << "N=" << setw(5) << n << " | 3-Phase=" << fixed << setprecision(5) << t_3p
+                 << "s | 2-Phase(G=4)=" << t_2p_4 << "s | 2-Phase(G=16)=" << t_2p_16 << "s" << endl;
+        }
+        return 0;
+    }
+
+    if (mode == "--omp-2phase") {
+        const int num_threads = 8;
+        const int G = 4;
+
+        // Correctness check at N = 512
+        {
+            vector<WeightType> base512(512 * 512);
+            init_graph(base512, 512);
+            auto d_ser = base512; floyd_serial(d_ser, 512);
+            auto d_omp = base512; floyd_dag_coarsened_omp(d_omp, 512, b, G, num_threads);
+            if (d_ser != d_omp) {
+                cerr << "ERROR: OpenMP 2-phase correctness mismatch at N=512!" << endl;
+                return 1;
+            }
+            cout << "Correctness check PASSED at N=512 (OpenMP 2-Phase)." << endl;
+        }
+
+        // Warm-up
+        {
+            vector<WeightType> warm(256 * 256);
+            init_graph(warm, 256);
+            floyd_dag_coarsened_omp(warm, 256, b, G, num_threads);
+        }
+
+        ofstream csv(data_dir + "/dag_coarsened_omp_b16.csv");
+        csv << "N,OMP_2pha_G4_s\n";
+
+        cout << "=== OPENMP 2-PHASE (threads=" << num_threads << ", b=" << b << ", G=" << G << ") ===" << endl;
+        for (int n : {256, 512, 1024, 2048, 4096}) {
+            int reps = (n <= 512) ? 10 : (n == 1024 ? 5 : (n == 2048 ? 3 : 2));
+            vector<WeightType> base(static_cast<size_t>(n) * n);
+            init_graph(base, n);
+            double t = measure_avg_time(base, reps, [&](vector<WeightType>& d) { floyd_dag_coarsened_omp(d, n, b, G, num_threads); });
+            cout << left << setw(8) << n << fixed << setprecision(5) << t << "s" << endl;
+            csv << n << "," << fixed << setprecision(5) << t << "\n";
         }
         return 0;
     }

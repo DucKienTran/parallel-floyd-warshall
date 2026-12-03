@@ -7,7 +7,7 @@ C++17 implementations, benchmarks, and visualization scripts for the **All-Pairs
 | Variant | Source Files | Description |
 | --- | --- | --- |
 | Sequential | `src/fw_serial.hpp`, `src/fw_serial.cpp` | Standard triple-nested loop Floyd–Warshall baseline |
-| OpenMP (Regular & 3-Phase Blocked) | `src/fw_openmp.hpp`, `src/fw_openmp.cpp` | Loop-level `omp parallel for` and cache-blocked 3-phase execution |
+| OpenMP (Regular, 3-Phase & 2-Phase Blocked) | `src/fw_openmp.hpp`, `src/fw_openmp.cpp` | Loop-level `omp parallel for`, cache-blocked 3-phase, and 2-phase coarsened task execution |
 | Intel TBB (Regular & 3-Phase Blocked) | `src/fw_tbb.hpp`, `src/fw_tbb.cpp` | Task-based `tbb::parallel_for` and 3-phase blocked execution |
 | Intel TBB 2-Phase Coarsened Blocked | `src/fw_tbb_dag.hpp`, `src/fw_tbb_dag.cpp` | Group-based ($G \times G$) dependency-driven 2-phase execution eliminating the barrier between Phase 2 and Phase 3 |
 
@@ -46,9 +46,23 @@ Outputs `fw_benchmark.exe` and `fw_dag.exe` into `src/bin/`.
 
 ### Run Benchmarks & Plot Charts
 ```powershell
+# Main benchmark suite (N scaling, thread scaling, block sizes)
 .\src\bin\fw_benchmark.exe
+
+# 2-Phase Coarsened TBB benchmark (G = 4)
 .\src\bin\fw_dag.exe
-python charts/plot_charts.py
+
+# Re-generate all charts from CSVs in charts/data/
+python charts\plot_charts.py
+```
+
+### Example: Compile & Run Additional Experiments (`bench_extra.cpp`)
+```powershell
+cmd /c "`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat`" && cl /O2 /EHsc /openmp:llvm /std:c++17 /I C:\vcpkg\installed\x64-windows\include src\common.cpp src\fw_serial.cpp src\fw_openmp.cpp src\fw_tbb.cpp src\fw_tbb_dag.cpp src\bench_extra.cpp /Fosrc\bin\ /Fe:src\bin\bench_extra.exe /link /LIBPATH:C:\vcpkg\installed\x64-windows\lib tbb12.lib"
+
+.\src\bin\bench_extra.exe --omp-2phase
+.\src\bin\bench_extra.exe --threads-dag
+.\src\bin\bench_extra.exe --sweep-g
 ```
 
 ## Summary Results (AMD Ryzen 7 5700U, 8 Threads, $b = 16$)
@@ -59,6 +73,7 @@ At $N = 4096$:
 - **OpenMP Regular**: `35.43 s` (`2.13x`)
 - **TBB 3-Phase Blocked**: `23.13 s` (`3.26x`)
 - **OpenMP 3-Phase Blocked**: `18.95 s` (`3.98x`)
+- **OpenMP 2-Phase Blocked ($G = 4$)**: `18.52 s` (`4.07x`)
 - **TBB 2-Phase Blocked ($G = 4$)**: `14.98 s` (`5.03x`)
 
 ## Authors
